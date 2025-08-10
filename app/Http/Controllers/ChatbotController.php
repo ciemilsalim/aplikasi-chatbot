@@ -2,11 +2,12 @@
 
 namespace App\Http\Controllers;
 
-use App\Events\ChatMessageSent;
+// PERUBAHAN: Hapus 'use App\Events\ChatMessageSent;' karena tidak lagi digunakan.
 use App\Models\Message;
 use GuzzleHttp\Client;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Log;
 
 class ChatbotController extends Controller
 {
@@ -47,15 +48,17 @@ class ChatbotController extends Controller
 
             Message::create(['session_id' => $sessionId, 'sender' => 'bot', 'message' => $botMessage]);
 
-            // PERBAIKAN: Hapus ->toOthers() untuk memastikan pesan selalu terkirim.
-            broadcast(new ChatMessageSent($botMessage, $sessionId));
+            // PERUBAHAN: Hapus semua kode broadcast.
+            // broadcast(new ChatMessageSent($botMessage, $sessionId));
 
-            return response()->json(['success' => true]);
+            // PERUBAHAN: Kembalikan balasan dari bot secara langsung dalam format JSON.
+            return response()->json(['reply' => $botMessage]);
 
         } catch (\Exception $e) {
+            Log::error("Error pada metode AJAX: " . $e->getMessage());
             $errorMessage = 'Maaf, terjadi masalah di pihak saya. Silakan coba lagi nanti.';
-            broadcast(new ChatMessageSent($errorMessage, $sessionId));
-            return response()->json(['error' => $e->getMessage()], 500);
+            // Kembalikan pesan error dalam format JSON.
+            return response()->json(['reply' => $errorMessage], 500);
         }
     }
 }

@@ -10,7 +10,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     
-    @vite(['resources/js/app.js'])
+    {{-- Hapus @vite karena kita tidak lagi memerlukan bootstrap.js untuk Echo --}}
 
     <style>
         body {
@@ -62,6 +62,10 @@
             0% { background-color: #9ca3af; }
             50%, 100% { background-color: #d1d5db; }
         }
+        /* PERUBAHAN: Tambahkan style untuk daftar agar lebih rapi */
+        .prose ul { padding-left: 1.25rem; margin-top: 0.5rem; margin-bottom: 0.5rem; }
+        .prose li { margin-bottom: 0.25rem; }
+        .prose p { margin-bottom: 0.5rem; }
     </style>
 </head>
 <body class="antialiased">
@@ -74,7 +78,7 @@
                 <div>
                     <h1 class="text-xl font-bold text-slate-800 dark:text-white">SIASEK ChatBot</h1>
                     <p class="text-xs text-green-500 font-semibold flex items-center gap-1.5">
-                        <span class="h-2 w-2 bg-green-500 rounded-full animate-pulse"></span>
+                        <span class="h-2 w-2 bg-green-500 rounded-full"></span>
                         Online
                     </p>
                 </div>
@@ -91,7 +95,8 @@
                     @else
                     <div class="flex items-end gap-3 fade-in">
                         <div class="bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-200 p-3 rounded-xl max-w-lg shadow-md border border-slate-100 dark:border-slate-600">
-                            <p class="text-sm">{!! nl2br(e($message->message)) !!}</p>
+                            {{-- PERUBAHAN: Gunakan fitur Markdown Laravel untuk merapikan pesan dari database --}}
+                            <div class="text-sm prose prose-sm dark:prose-invert max-w-none">{!! \Illuminate\Support\Str::markdown($message->message, ['html_input' => 'strip']) !!}</div>
                             <p class="text-xs text-slate-500 dark:text-slate-400 mt-1 text-right">{{ $message->created_at->format('H:i') }}</p>
                         </div>
                     </div>
@@ -116,15 +121,14 @@
         </div>
     </div>
 
-    <script type="module">
+    <script>
         document.addEventListener('DOMContentLoaded', function () {
             const chatWindow = document.getElementById('chat-window');
             const chatForm = document.getElementById('chat-form');
             const messageInput = document.getElementById('message-input');
             const typingIndicator = document.getElementById('typing-indicator');
             const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
-            const sessionId = "{{ $sessionId }}";
-
+            
             function scrollToBottom() {
                 if(chatWindow) {
                     chatWindow.scrollTop = chatWindow.scrollHeight;
@@ -132,13 +136,34 @@
             }
             scrollToBottom();
 
+            // PERUBAHAN: Fungsi baru untuk mengubah Markdown dasar menjadi HTML
+            function formatMessage(text) {
+                let html = text
+                    .replace(/</g, "&lt;").replace(/>/g, "&gt;") // 1. Escape HTML
+                    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>') // 2. **Bold**
+                    .replace(/`([^`]+)`/g, '<code class="bg-slate-200 dark:bg-slate-600 px-1 py-0.5 rounded">$1</code>') // 3. `inline code`
+                    .replace(/(\r\n|\r|\n){2,}/g, '</p><p>') // 4. Ganti paragraf baru
+                    .replace(/(\r\n|\r|\n)/g, '<br>'); // 5. Ganti baris baru
+
+                // 6. Ubah daftar (list)
+                html = html.replace(/^\s*[*\-]\s(.*)/gm, '<li>$1</li>');
+                html = html.replace(/<\/li><br>/g, '</li>');
+                html = html.replace(/(<li>.*<\/li>)/g, '<ul>$1</ul>');
+                html = html.replace(/<\/ul><ul>/g, '');
+
+                return `<p>${html}</p>`.replace(/<p><\/p>/g, '');
+            }
+
             function addMessage(message, sender, time) {
                 const isUser = sender === 'user';
-                const cleanMessage = message.replace(/</g, "&lt;").replace(/>/g, "&gt;");
+                
+                // PERUBAHAN: Gunakan fungsi formatMessage hanya untuk pesan dari bot
+                const formattedMessage = isUser ? `<p>${message.replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, '<br>')}</p>` : formatMessage(message);
+
                 const messageHtml = `
                     <div class="flex items-end gap-3 ${isUser ? 'justify-end' : ''} fade-in">
                         <div class="${isUser ? 'bg-gradient-to-br from-blue-500 to-blue-600 text-white shadow-md' : 'bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-200 shadow-md border border-slate-100 dark:border-slate-600'} p-3 rounded-xl max-w-lg">
-                            <p class="text-sm">${cleanMessage.replace(/\n/g, '<br>')}</p>
+                            <div class="text-sm prose prose-sm dark:prose-invert max-w-none">${formattedMessage}</div>
                             <p class="text-xs ${isUser ? 'text-blue-200' : 'text-slate-500 dark:text-slate-400'} mt-1 text-right">${time}</p>
                         </div>
                     </div>`;
@@ -152,59 +177,44 @@
                     const userMessage = messageInput.value.trim();
                     if (!userMessage) return;
 
-                    const time = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-                    addMessage(userMessage, 'user', time);
+                    const userTime = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+                    addMessage(userMessage, 'user', userTime);
                     
                     messageInput.value = '';
                     typingIndicator.classList.remove('hidden');
                     scrollToBottom();
 
                     try {
-                        await fetch('/chat', {
+                        const response = await fetch('/chat', {
                             method: 'POST',
-                            headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken },
+                            headers: { 
+                                'Content-Type': 'application/json',
+                                'X-CSRF-TOKEN': csrfToken,
+                                'Accept': 'application/json'
+                            },
                             body: JSON.stringify({ message: userMessage })
                         });
+
+                        typingIndicator.classList.add('hidden');
+
+                        if (!response.ok) {
+                            throw new Error(`HTTP error! status: ${response.status}`);
+                        }
+
+                        const data = await response.json();
+                        
+                        if (data.reply) {
+                            const botTime = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+                            addMessage(data.reply, 'bot', botTime);
+                        }
+
                     } catch (error) {
-                        console.error('Gagal mengirim pesan:', error);
-                        addMessage('Gagal mengirim pesan. Periksa koneksi Anda.', 'bot', time);
+                        console.error('Gagal mengirim atau menerima pesan:', error);
+                        addMessage('Gagal mendapatkan balasan dari server.', 'bot', new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }));
                         typingIndicator.classList.add('hidden');
                     }
                 });
             }
-
-            function initializeEcho() {
-                console.log('Laravel Echo ditemukan. Mencoba terhubung ke Pusher...');
-                const channelName = `chat.${sessionId}`;
-                console.log(`Mendengarkan pada channel privat: ${channelName}`);
-                
-                window.Echo.private(channelName)
-                    .listen('.App.Events.ChatMessageSent', (e) => {
-                        console.log('%cPesan diterima dari Pusher (via Class Namespace dengan titik):', 'color: green; font-weight: bold;', e);
-                        typingIndicator.classList.add('hidden');
-                        const time = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-                        
-                        if(e.message) {
-                            addMessage(e.message, 'bot', time);
-                        } else {
-                            console.error('Struktur event tidak sesuai. Objek event:', e);
-                        }
-                    });
-            }
-
-            const echoCheckInterval = setInterval(() => {
-                if (typeof window.Echo !== 'undefined') {
-                    clearInterval(echoCheckInterval);
-                    initializeEcho();
-                }
-            }, 100);
-
-            setTimeout(() => {
-                if (typeof window.Echo === 'undefined') {
-                    clearInterval(echoCheckInterval);
-                    console.error('Laravel Echo tidak terdefinisi setelah menunggu. Pastikan `npm install && npm run dev` telah dijalankan dan konfigurasi di `resources/js/bootstrap.js` sudah benar.');
-                }
-            }, 5000);
         });
     </script>
 </body>
